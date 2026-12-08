@@ -9,9 +9,10 @@ from qgis.PyQt.QtGui import QColor, QDesktopServices, QIcon, QImage, QPainter
 from qgis.PyQt.QtWidgets import (QAction, QApplication, QComboBox, QDialog,
                                  QDialogButtonBox, QFormLayout, QMessageBox,
                                  QSpinBox)
-from qgis.core import (NULL, QgsCoordinateReferenceSystem, QgsCoordinateTransform,
-                       QgsDistanceArea, QgsMapRendererSequentialJob,
-                       QgsMapSettings, QgsPointXY, QgsProject, QgsRasterLayer)
+from qgis.core import (NULL, Qgis, QgsCoordinateReferenceSystem,
+                       QgsCoordinateTransform, QgsDistanceArea,
+                       QgsMapRendererSequentialJob, QgsMapSettings,
+                       QgsMessageLog, QgsPointXY, QgsProject, QgsRasterLayer)
 from qgis.gui import QgsFieldComboBox, QgsMapLayerComboBox
 try:
     from qgis.core import QgsMapLayerProxyModel
@@ -119,8 +120,12 @@ def native_raster_longest(layer, dem):
             xform = QgsCoordinateTransform(dem.crs(), layer.crs(),
                                            QgsProject.instance().transformContext())
             extent = xform.transformBoundingBox(extent)
-    except Exception:
-        pass
+    except Exception as exc:
+        QgsMessageLog.logMessage(
+            f'Extent transform skipped: {exc}',
+            TITLE,
+            Qgis.Warning,
+        )
 
     px_w = abs(extent.width() / upx)
     px_h = abs(extent.height() / upy)
