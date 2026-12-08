@@ -1,0 +1,2110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Design 3D Viewer</title>
+<style>
+  :root {
+    --bg-glass: rgba(20, 25, 34, 0.88);
+    --bg-panel: rgba(24, 30, 41, 0.94);
+    --bg-card: rgba(255, 255, 255, 0.06);
+    --border: rgba(255, 255, 255, 0.13);
+    --text: #eef2f7;
+    --text-muted: #9aa7b8;
+    --accent: #3b82f6;
+    --accent-hover: #2563eb;
+    --danger: #ef4444;
+    --success: #22c55e;
+    --rail-w: 46px;
+    --drawer-w: 310px;
+    --inspector-w: 330px;
+    --dock-h: 230px;
+    --status-h: 28px;
+    --radius: 10px;
+    --shadow: 0 8px 28px rgba(0, 0, 0, 0.38);
+    --ui-font-size: 12.5px;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+    font: var(--ui-font-size)/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: var(--text);
+    background: #10151d;
+    user-select: none;
+  }
+
+  /* 1. 3D VIEWPORT CANVAS (Full-bleed 100%) */
+  #view, #labels {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+  }
+  #labels { pointer-events: none; z-index: 1; }
+
+  /* Floating viewport controls (Top-Right Edge Pinned) */
+  #viewport-nav {
+    position: fixed;
+    top: 12px;
+    right: 12px;
+    z-index: 25;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    background: var(--bg-glass);
+    backdrop-filter: blur(12px);
+    border: 1px solid var(--border);
+    border-radius: 24px;
+    padding: 6px;
+    box-shadow: var(--shadow);
+  }
+  #compass {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.07);
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+    padding: 0;
+  }
+  #compass:hover { background: rgba(255, 255, 255, 0.16); }
+  .nav-pill {
+    width: 36px;
+    height: 30px;
+    border-radius: 15px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+    padding: 0;
+  }
+  .nav-pill:hover { background: rgba(255, 255, 255, 0.12); }
+  .nav-pill.active { background: var(--accent); color: #fff; }
+
+  /* 2. TOP FLOATING BAR (Auto-width, Top-Center) */
+  #top-bar-wrap {
+    position: fixed;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    max-width: calc(100vw - 140px);
+  }
+  #top-bar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    background: var(--bg-glass);
+    backdrop-filter: blur(12px);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 4px 6px;
+    box-shadow: var(--shadow);
+  }
+  .bar-sep {
+    width: 1px;
+    height: 18px;
+    background: var(--border);
+    margin: 0 2px;
+  }
+  .pill-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 11px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .pill-btn:hover { background: rgba(255, 255, 255, 0.1); }
+  .pill-btn.active { background: var(--accent); color: #fff; }
+
+  /* Active Tool Popover beneath Top Bar */
+  #top-popover {
+    display: none;
+    background: var(--bg-panel);
+    backdrop-filter: blur(14px);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 10px 12px;
+    box-shadow: var(--shadow);
+    min-width: 280px;
+    max-width: 420px;
+  }
+  #top-popover.open { display: block; }
+  .popover-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .search-input {
+    flex: 1;
+    min-width: 190px;
+    background: rgba(0, 0, 0, 0.3);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+    padding: 6px 9px;
+    font-size: 12px;
+  }
+  .search-results {
+    margin-top: 6px;
+    max-height: 140px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .search-item {
+    text-align: left;
+    background: var(--bg-card);
+    border: 1px solid transparent;
+    border-radius: 6px;
+    color: var(--text);
+    padding: 5px 8px;
+    cursor: pointer;
+    font-size: 12px;
+  }
+  .search-item:hover { border-color: var(--accent); }
+
+  /* 3. LEFT LAYER DRAWER (310 px wide, collapsible to 46 px icon rail) */
+  #left-drawer {
+    position: fixed;
+    top: 12px;
+    left: 12px;
+    bottom: calc(var(--status-h) + 12px);
+    width: var(--drawer-w);
+    z-index: 20;
+    background: var(--bg-panel);
+    backdrop-filter: blur(14px);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    transition: width 0.22s ease;
+    overflow: hidden;
+  }
+  #left-drawer.collapsed {
+    width: var(--rail-w);
+  }
+  .drawer-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--border);
+    min-height: 44px;
+    gap: 8px;
+  }
+  .brand-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    overflow: hidden;
+  }
+  #brand-logo {
+    width: 24px;
+    height: 24px;
+    border-radius: 5px;
+    object-fit: cover;
+    display: none;
+    border: 1px solid var(--border);
+  }
+  #left-drawer.collapsed .drawer-header {
+    justify-content: center;
+    padding: 9px 0;
+  }
+  #left-drawer.collapsed .brand-wrap,
+  #left-drawer.collapsed .drawer-body { display: none; }
+
+  .rail-icons {
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding-top: 10px;
+  }
+  #left-drawer.collapsed .rail-icons { display: flex; }
+
+  .icon-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 7px;
+    border: 1px solid transparent;
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text);
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+    font-size: 13px;
+    flex-shrink: 0;
+  }
+  .icon-btn:hover { background: rgba(255, 255, 255, 0.14); }
+
+  .drawer-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+  }
+  .section-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 9px 10px;
+  }
+  .section-title {
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-muted);
+    margin-bottom: 7px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .layer-row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 7px 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  }
+  .layer-row:last-child { border-bottom: none; padding-bottom: 0; }
+  .layer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-weight: 500;
+  }
+  .legend-chip {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    margin-right: 6px;
+  }
+  .ramp-bar {
+    height: 8px;
+    border-radius: 4px;
+    margin: 4px 0 2px;
+    background: linear-gradient(90deg, #1d4ed8 0%, #10b981 32%, #eab308 65%, #f97316 85%, #f8fafc 100%);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+  }
+
+  /* Font Styling Toolbar */
+  .style-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    margin-top: 6px;
+  }
+  .fmt-bar {
+    display: flex;
+    gap: 4px;
+    margin-top: 6px;
+  }
+  .fmt-btn {
+    flex: 1;
+    height: 26px;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--text);
+    cursor: pointer;
+    font-size: 12px;
+  }
+  .fmt-btn.on {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .swatch-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-top: 6px;
+    font-size: 11.5px;
+    color: var(--text-muted);
+  }
+  .swatch-item {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  input[type=color] {
+    width: 24px;
+    height: 22px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: transparent;
+    padding: 0;
+    cursor: pointer;
+  }
+
+  /* 4. RIGHT CONTEXT INSPECTOR (330 px wide, auto-hidden) */
+  #right-inspector {
+    position: fixed;
+    top: 12px;
+    right: 68px;
+    bottom: calc(var(--status-h) + 12px);
+    width: var(--inspector-w);
+    z-index: 22;
+    background: var(--bg-panel);
+    backdrop-filter: blur(14px);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    display: none;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  #right-inspector.open { display: flex; }
+  .inspector-tabs {
+    display: flex;
+    border-bottom: 1px solid var(--border);
+    background: rgba(0, 0, 0, 0.2);
+  }
+  .insp-tab {
+    flex: 1;
+    padding: 9px 6px;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+  }
+  .insp-tab.active {
+    color: var(--text);
+    border-bottom-color: var(--accent);
+    background: rgba(255, 255, 255, 0.04);
+  }
+  .inspector-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px;
+  }
+  .insp-pane { display: none; flex-direction: column; gap: 10px; }
+  .insp-pane.active { display: flex; }
+
+  .attr-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+  .attr-table td {
+    padding: 5px 6px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  }
+  .attr-table td:first-child { color: var(--text-muted); width: 42%; }
+
+  /* 5. BOTTOM ANALYTICAL DOCK (230 px tall, collapsed by default) */
+  #bottom-dock {
+    position: fixed;
+    left: calc(var(--drawer-w) + 24px);
+    right: 68px;
+    bottom: calc(var(--status-h) + 10px);
+    height: var(--dock-h);
+    z-index: 18;
+    background: var(--bg-panel);
+    backdrop-filter: blur(14px);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    display: none;
+    flex-direction: column;
+    transition: left 0.22s ease, right 0.22s ease;
+  }
+  #bottom-dock.open { display: flex; }
+  body.drawer-collapsed #bottom-dock { left: calc(var(--rail-w) + 24px); }
+  body.inspector-open #bottom-dock { right: calc(var(--inspector-w) + 80px); }
+
+  .dock-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--border);
+    min-height: 34px;
+  }
+  .dock-body {
+    flex: 1;
+    display: flex;
+    gap: 12px;
+    padding: 8px 12px;
+    overflow: hidden;
+    align-items: center;
+  }
+  #resultText {
+    min-width: 220px;
+    max-width: 300px;
+    font-size: 12px;
+    line-height: 1.5;
+    overflow-y: auto;
+    max-height: 100%;
+  }
+  #chart-wrap {
+    flex: 1;
+    height: 100%;
+    display: none;
+    align-items: center;
+    justify-content: center;
+  }
+  #chart {
+    width: 100%;
+    height: 165px;
+    background: rgba(0, 0, 0, 0.22);
+    border-radius: 6px;
+  }
+
+  /* 6. BOTTOM STATUS STRIP (28 px fixed footer) */
+  #status-strip {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: var(--status-h);
+    z-index: 35;
+    background: rgba(14, 18, 25, 0.96);
+    border-top: 1px solid var(--border);
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-muted);
+  }
+  .status-group { display: flex; align-items: center; gap: 14px; }
+  .badge {
+    background: rgba(59, 130, 246, 0.18);
+    color: #93c5fd;
+    border: 1px solid rgba(59, 130, 246, 0.35);
+    padding: 1px 7px;
+    border-radius: 4px;
+    font-weight: 600;
+    font-size: 11px;
+  }
+  .status-dot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--success);
+    margin-right: 5px;
+  }
+
+  /* Form controls */
+  label { display: block; margin-top: 5px; font-size: 12px; color: var(--text); }
+  label.inline { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+  input[type=range] { width: 100%; accent-color: var(--accent); margin-top: 3px; }
+  input[type=number], input[type=date], input[type=text], select {
+    background: rgba(0, 0, 0, 0.35);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    color: var(--text);
+    padding: 4px 7px;
+    font-size: 12px;
+  }
+  select { width: 100%; margin-top: 3px; }
+  input[type=number] { width: 74px; }
+  .btn {
+    background: rgba(255, 255, 255, 0.09);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+    padding: 5px 10px;
+    font-size: 12px;
+    cursor: pointer;
+    margin-top: 5px;
+  }
+  .btn:hover { background: rgba(255, 255, 255, 0.16); }
+  .btn.on, .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.danger { border-color: rgba(239, 68, 68, 0.45); color: #fca5a5; }
+  .btn-row { display: flex; flex-wrap: wrap; gap: 5px; }
+  small { display: block; margin-top: 5px; color: var(--text-muted); font-size: 11px; }
+  .view-row { display: flex; gap: 5px; margin-top: 5px; }
+  .view-row .btn:first-child { flex: 1; text-align: left; }
+</style>
+</head>
+<body>
+
+<!-- ZONE 1: FULL-BLEED 3D VIEWPORT CANVAS -->
+<canvas id="view"></canvas>
+<canvas id="labels"></canvas>
+
+<!-- Edge-Pinned Compass, 2D/3D Toggle, Home Extent -->
+<div id="viewport-nav">
+  <button id="compass" title="Align North">
+    <svg id="needle" width="20" height="28" viewBox="0 0 24 32">
+      <path d="M12 1 L18 16 L6 16 Z" fill="#ef4444"/>
+      <path d="M12 31 L18 16 L6 16 Z" fill="#94a3b8"/>
+    </svg>
+  </button>
+  <button class="nav-pill" id="toggle2D" title="Toggle 2D Top-Down / 3D Perspective">3D</button>
+  <button class="nav-pill" id="home" title="Reset Home Extent">Home</button>
+</div>
+
+<!-- ZONE 2: TOP FLOATING BAR -->
+<div id="top-bar-wrap">
+  <div id="top-bar">
+    <button class="pill-btn" data-popover="pop-search" title="Search Pins or Coordinates">&#128269; Search</button>
+    <div class="bar-sep"></div>
+    <button class="pill-btn" data-popover="pop-measure" title="Distance, Area & Profile">&#128207; Measure</button>
+    <button class="pill-btn" data-popover="pop-visibility" title="Line of Sight & Viewshed">&#128065; Visibility</button>
+    <button class="pill-btn" data-popover="pop-slice" title="Terrain Cross-Section Slice Planes">&#9986; Slice</button>
+    <div class="bar-sep"></div>
+    <button class="pill-btn" id="open-env-btn" title="Open Sun & Shadow Environment">&#9728; Sun</button>
+    <button class="pill-btn" id="open-tours-btn" title="Open Camera Bookmarks & Tours">&#127909; Tours</button>
+  </div>
+
+  <!-- Contextual Floating Tool Popover -->
+  <div id="top-popover">
+    <div id="pop-search" class="pop-section" style="display:none">
+      <div class="popover-row">
+        <input type="text" id="search-input" class="search-input" placeholder="Search pin name or 'lat, lon' / 'X, Y'...">
+        <button class="btn primary" id="search-go" style="margin-top:0">Go</button>
+      </div>
+      <div id="search-results" class="search-results"></div>
+    </div>
+
+    <div id="pop-measure" class="pop-section" style="display:none">
+      <div class="popover-row">
+        <button class="btn" data-tool="distance">Distance / Slope</button>
+        <button class="btn" data-tool="area">Area</button>
+        <button class="btn" data-tool="profile">Elevation Profile</button>
+        <button class="btn danger clear">Clear</button>
+      </div>
+      <small>Click points directly on the 3D terrain surface.</small>
+    </div>
+
+    <div id="pop-visibility" class="pop-section" style="display:none">
+      <div class="popover-row" style="margin-bottom:6px">
+        <label style="margin:0">Observer (m) <input type="number" id="eye" value="1.7" step="0.5"></label>
+        <label style="margin:0">Target (m) <input type="number" id="tgt" value="0" step="0.5"></label>
+      </div>
+      <div class="popover-row">
+        <button class="btn" data-tool="sight">Line of Sight</button>
+        <button class="btn" data-tool="shed">Viewshed</button>
+        <button class="btn danger clear">Clear</button>
+      </div>
+    </div>
+
+    <div id="pop-slice" class="pop-section" style="display:none">
+      <label>Slice from West <input type="range" id="cutW" min="0" max="1" step="0.01" value="0"></label>
+      <label>Slice from North <input type="range" id="cutN" min="0" max="1" step="0.01" value="0"></label>
+      <label>Slice from Top <input type="range" id="cutT" min="0" max="1" step="0.01" value="0"></label>
+    </div>
+  </div>
+</div>
+
+<!-- ZONE 3: LEFT LAYER DRAWER (310 px wide, collapsible to 46 px icon rail) -->
+<aside id="left-drawer">
+  <div class="drawer-header">
+    <div class="brand-wrap">
+      <img id="brand-logo" alt="Logo">
+      <span style="font-weight:700;font-size:13px;white-space:nowrap">Design 3D Viewer</span>
+    </div>
+    <button class="icon-btn" id="toggle-drawer" title="Collapse / Expand Drawer">&#9776;</button>
+  </div>
+
+  <!-- Collapsed Icon Rail -->
+  <div class="rail-icons">
+    <button class="icon-btn" data-expand-drawer="layers" title="Layers & Basemap">&#128506;</button>
+    <button class="icon-btn" data-expand-drawer="fonts" title="Font & Label Styling">&#128204;</button>
+    <button class="icon-btn" data-expand-drawer="export" title="Export Image & Video">&#128247;</button>
+  </div>
+
+  <div class="drawer-body" id="controls-root">
+    <!-- Layer Tree, Clipped Basemap Switcher & Dynamic Legend -->
+    <div class="section-card">
+      <div class="section-title"><span>Layer Tree</span><span id="dem-res-badge">DEM</span></div>
+
+      <!-- Design / Overlay Layer -->
+      <div class="layer-row">
+        <div class="layer-head">
+          <label class="inline" style="margin:0">
+            <input type="checkbox" id="toggle-overlay" checked>
+            <span class="legend-chip" style="background:#3b82f6"></span>Design / Overlay
+          </label>
+          <span id="tex-res-badge" style="font-size:10px;color:var(--text-muted)">HQ</span>
+        </div>
+        <label style="margin-top:2px;color:var(--text-muted)">Overlay Opacity
+          <input type="range" id="opac" min="0" max="1" step="0.05" value="1">
+        </label>
+      </div>
+
+      <!-- Clipped Basemap Switcher -->
+      <div class="layer-row">
+        <div class="layer-head">
+          <label class="inline" style="margin:0">
+            <input type="checkbox" id="toggle-basemap" checked>
+            <span class="legend-chip" style="background:#10b981"></span>Clipped Basemap
+          </label>
+        </div>
+        <select id="basemap-mode" title="Basemap draped & clipped to DEM area">
+          <option value="qgis" id="opt-qgis-basemap">QGIS Basemap (Clipped to DEM)</option>
+          <option value="hypsometric">Elevation Color Ramp (Clipped)</option>
+          <option value="slope">Terrain Slope Heatmap (Clipped)</option>
+          <option value="none">None (Neutral Terrain)</option>
+        </select>
+        <label style="margin-top:3px;color:var(--text-muted)">Basemap Opacity
+          <input type="range" id="baseOpac" min="0" max="1" step="0.05" value="1">
+        </label>
+      </div>
+
+      <!-- DEM Terrain Surface -->
+      <div class="layer-row">
+        <div class="layer-head">
+          <label class="inline" style="margin:0">
+            <input type="checkbox" id="toggle-terrain" checked>
+            <span class="legend-chip" style="background:#b8ad99"></span>DEM Terrain Surface
+          </label>
+          <label class="inline" style="margin:0;font-size:11px;color:var(--text-muted)">
+            <input type="checkbox" id="toggle-contours"> Contours
+          </label>
+        </div>
+        <label style="margin-top:2px;color:var(--text-muted)">Terrain Opacity (See-Through)
+          <input type="range" id="alpha" min="0.1" max="1" step="0.05" value="1">
+        </label>
+        <label style="margin-top:2px;color:var(--text-muted)">Vertical Exaggeration (<span id="exag-val">1.5x</span>)
+          <input type="range" id="exag" min="0.5" max="10" step="0.1" value="1.5">
+        </label>
+      </div>
+
+      <!-- Dynamic Elevation Legend -->
+      <div class="layer-row" id="legend-elevation">
+        <div class="section-title" style="margin:2px 0"><span>Elevation Ramp Legend</span></div>
+        <div class="ramp-bar"></div>
+        <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-muted)">
+          <span id="zmin-lbl">Min: --</span>
+          <span id="zmax-lbl">Max: --</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Font Styling & Annotations -->
+    <div class="section-card">
+      <div class="section-title"><span>Font Styling &amp; Labels</span></div>
+      <label>Scene Title <input type="text" id="title" style="width:100%" placeholder="Optional map title..."></label>
+
+      <div class="style-grid">
+        <label style="margin-top:4px">Font Family
+          <select id="font-family">
+            <option value="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">Sans-Serif</option>
+            <option value="'JetBrains Mono', Consolas, monospace">Monospace</option>
+            <option value="Georgia, 'Times New Roman', serif">Serif</option>
+            <option value="'Trebuchet MS', Verdana, sans-serif">Geometric</option>
+          </select>
+        </label>
+        <label style="margin-top:4px">Badge Style
+          <select id="badge-style">
+            <option value="dark">Dark Pill</option>
+            <option value="light">Light Pill</option>
+            <option value="halo">Halo (No Box)</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="fmt-bar">
+        <button type="button" class="fmt-btn on" id="font-bold" title="Bold"><strong>B</strong></button>
+        <button type="button" class="fmt-btn" id="font-italic" title="Italic"><em>I</em></button>
+        <button type="button" class="fmt-btn" id="font-upper" title="Uppercase">AA</button>
+      </div>
+
+      <label>Label Size (<span id="fsize-val">14px</span>)
+        <input type="range" id="fsize" min="10" max="42" value="14">
+      </label>
+
+      <div class="swatch-row">
+        <span class="swatch-item">Text <input type="color" id="font-color" value="#f8fafc"></span>
+        <span class="swatch-item">Fill <input type="color" id="badge-bg" value="#0f172a"></span>
+        <span class="swatch-item">Pin <input type="color" id="pin-color" value="#ef4444"></span>
+      </div>
+
+      <label style="margin-top:6px">Interface Text Scale
+        <select id="ui-scale">
+          <option value="11.5px">Compact (11.5 px)</option>
+          <option value="12.5px" selected>Standard (12.5 px)</option>
+          <option value="14px">Large (14 px)</option>
+        </select>
+      </label>
+
+      <div class="btn-row" style="margin-top:6px">
+        <button class="btn" data-tool="pin">+ Add Pin</button>
+        <button class="btn" data-tool="text">+ Add Text</button>
+        <button class="btn" id="undo">Undo</button>
+      </div>
+      <div id="pin-list" style="margin-top:6px;max-height:105px;overflow-y:auto"></div>
+    </div>
+
+    <!-- Export -->
+    <div class="section-card">
+      <div class="section-title"><span>Export</span></div>
+      <div class="btn-row">
+        <button class="btn" id="save">Save PNG</button>
+        <button class="btn" id="record">Record Video</button>
+        <button class="btn" id="spin">360&deg; Video</button>
+      </div>
+    </div>
+  </div>
+</aside>
+
+<!-- ZONE 4: RIGHT CONTEXT INSPECTOR (330 px wide, auto-hidden) -->
+<aside id="right-inspector">
+  <div class="drawer-header">
+    <span style="font-weight:700;font-size:13px">Context Inspector</span>
+    <button class="icon-btn" id="close-inspector" title="Hide Inspector">&#10005;</button>
+  </div>
+  <div class="inspector-tabs">
+    <button class="insp-tab active" data-insp="feature">Feature</button>
+    <button class="insp-tab" data-insp="env">Sun &amp; Shadows</button>
+    <button class="insp-tab" data-insp="tours">Bookmarks</button>
+  </div>
+
+  <div class="inspector-body">
+    <!-- Tab 1: Clicked Feature / Pin Attribute Card -->
+    <div class="insp-pane active" id="pane-feature">
+      <div id="feature-empty" style="color:var(--text-muted);padding:12px 0">
+        Click any pin or terrain point on the 3D canvas to inspect spatial attributes.
+      </div>
+      <div id="feature-card" style="display:none">
+        <div style="font-size:14px;font-weight:700;margin-bottom:8px" id="feat-name">Selected Point</div>
+        <table class="attr-table" id="feat-attrs"></table>
+        <button class="btn primary" id="feat-zoom" style="width:100%;margin-top:10px">Zoom to Feature</button>
+      </div>
+    </div>
+
+    <!-- Tab 2: Sun & Shadow Time Controls -->
+    <div class="insp-pane" id="pane-env">
+      <label class="inline"><input type="checkbox" id="byDate"> Sun from date &amp; time</label>
+      <label>Date <input type="date" id="date" style="width:100%"></label>
+      <label>Time: <strong id="timeText">09:00</strong>
+        <input type="range" id="time" min="0" max="24" step="0.25" value="9">
+      </label>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <label style="margin:0">UTC Offset (h) <input type="number" id="tz" step="0.25"></label>
+        <button class="btn primary" id="playDay" style="margin-top:14px">Play Day</button>
+      </div>
+      <label class="inline"><input type="checkbox" id="shadows"> Cast Terrain Shadows</label>
+      <label>Sun Azimuth (&deg;) <input type="range" id="az" min="0" max="360" step="0.1" value="315"></label>
+      <label>Sun Altitude (&deg;) <input type="range" id="alt" min="0" max="90" step="0.1" value="45"></label>
+      <label>Sun Intensity <input type="range" id="sun" min="0" max="2" step="0.05" value="0.9"></label>
+      <label>Ambient Light <input type="range" id="amb" min="0" max="1" step="0.05" value="0.35"></label>
+      <label class="inline">Light Tint <input type="color" id="colour" value="#ffffff"></label>
+    </div>
+
+    <!-- Tab 3: Camera Bookmarks & Guided Tour -->
+    <div class="insp-pane" id="pane-tours">
+      <div class="btn-row">
+        <button class="btn primary" id="saveView">+ Save Current View</button>
+        <button class="btn" id="tour">Play Tour</button>
+      </div>
+      <div id="views"></div>
+    </div>
+  </div>
+</aside>
+
+<!-- ZONE 5: BOTTOM ANALYTICAL DOCK (230 px tall, collapsed by default) -->
+<section id="bottom-dock">
+  <div class="dock-header">
+    <span style="font-weight:700;font-size:12px" id="dock-title">Analytical Output &amp; Elevation Profile</span>
+    <div style="display:flex;gap:6px;align-items:center">
+      <button class="btn" id="csv" style="display:none;margin:0;padding:2px 8px">Export CSV</button>
+      <button class="icon-btn" id="close-dock" style="width:24px;height:24px" title="Collapse Dock">&#9662;</button>
+    </div>
+  </div>
+  <div class="dock-body">
+    <div id="resultText"></div>
+    <div id="chart-wrap">
+      <canvas id="chart" width="600" height="165"></canvas>
+    </div>
+  </div>
+</section>
+
+<!-- ZONE 6: BOTTOM STATUS STRIP (28 px fixed footer) -->
+<footer id="status-strip">
+  <div class="status-group">
+    <span id="status-latlon">Lat -- &nbsp; Lon --</span>
+    <span id="status-xy">X -- &nbsp; Y --</span>
+    <span id="status-z">Z --</span>
+    <span id="status-slope">Slope --</span>
+  </div>
+  <div class="status-group">
+    <span class="badge" id="status-crs">CRS: --</span>
+    <span><span class="status-dot"></span><span id="status-stream">DEM Ready</span></span>
+  </div>
+</footer>
+
+<script>
+var D = /*DATA*/null;
+function $(id) { return document.getElementById(id); }
+function val(id) { return parseFloat($(id).value); }
+function getDpr() { return Math.min(window.devicePixelRatio || 1, 2); }
+
+var canvas = $('view'), labels = $('labels'), ctx = labels.getContext('2d');
+var gl = canvas.getContext('webgl', {alpha: false, preserveDrawingBuffer: true});
+if (!gl || !gl.getExtension('OES_element_index_uint')) {
+  document.body.innerHTML = '<div style="padding:24px;color:#fff">This browser does not support WebGL.</div>';
+  throw new Error('no webgl');
+}
+var anisoExt = gl.getExtension('EXT_texture_filter_anisotropic') ||
+               gl.getExtension('MOZ_EXT_texture_filter_anisotropic') ||
+               gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic');
+var maxAniso = anisoExt ? gl.getParameter(anisoExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT) : 1;
+var maxTexSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096;
+
+// Brand Logo Initialization
+if (D.logo) {
+  $('brand-logo').src = D.logo;
+  $('brand-logo').style.display = 'block';
+}
+
+// ---- UI Shell State Helpers ----
+function openInspector(tabName) {
+  $('right-inspector').classList.add('open');
+  document.body.classList.add('inspector-open');
+  if (tabName) {
+    document.querySelectorAll('.insp-tab').forEach(function (t) {
+      t.classList.toggle('active', t.getAttribute('data-insp') === tabName);
+    });
+    document.querySelectorAll('.insp-pane').forEach(function (p) {
+      p.classList.toggle('active', p.id === 'pane-' + tabName);
+    });
+  }
+}
+function closeInspector() {
+  $('right-inspector').classList.remove('open');
+  document.body.classList.remove('inspector-open');
+}
+function openDock(title) {
+  if (title) $('dock-title').textContent = title;
+  $('bottom-dock').classList.add('open');
+  if (target[1] === 0) target[1] = -0.06;
+  draw();
+}
+function closeDock() {
+  $('bottom-dock').classList.remove('open');
+  if (Math.abs(target[1] + 0.06) < 0.001) target[1] = 0;
+  draw();
+}
+
+// Left Drawer Collapse
+$('toggle-drawer').addEventListener('click', function () {
+  var collapsed = $('left-drawer').classList.toggle('collapsed');
+  document.body.classList.toggle('drawer-collapsed', collapsed);
+});
+document.querySelectorAll('[data-expand-drawer]').forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    $('left-drawer').classList.remove('collapsed');
+    document.body.classList.remove('drawer-collapsed');
+  });
+});
+
+// Font Style Toggle Buttons & UI Scale
+['font-bold', 'font-italic', 'font-upper'].forEach(function (id) {
+  $(id).addEventListener('click', function () {
+    $(id).classList.toggle('on');
+    draw();
+  });
+});
+$('ui-scale').addEventListener('change', function () {
+  document.documentElement.style.setProperty('--ui-font-size', $('ui-scale').value);
+});
+
+// Top Floating Bar Popovers
+var openPopoverId = null;
+function togglePopover(popId) {
+  var pop = $('top-popover');
+  document.querySelectorAll('[data-popover]').forEach(function (b) {
+    b.classList.toggle('active', b.getAttribute('data-popover') === popId && openPopoverId !== popId);
+  });
+  if (openPopoverId === popId || !popId) {
+    pop.classList.remove('open');
+    openPopoverId = null;
+    return;
+  }
+  document.querySelectorAll('.pop-section').forEach(function (s) {
+    s.style.display = s.id === popId ? 'block' : 'none';
+  });
+  pop.classList.add('open');
+  openPopoverId = popId;
+  if (popId === 'pop-search') $('search-input').focus();
+}
+document.querySelectorAll('[data-popover]').forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    togglePopover(btn.getAttribute('data-popover'));
+  });
+});
+
+$('open-env-btn').addEventListener('click', function () { togglePopover(null); openInspector('env'); });
+$('open-tours-btn').addEventListener('click', function () { togglePopover(null); openInspector('tours'); });
+$('close-inspector').addEventListener('click', closeInspector);
+$('close-dock').addEventListener('click', closeDock);
+document.querySelectorAll('.insp-tab').forEach(function (tab) {
+  tab.addEventListener('click', function () { openInspector(tab.getAttribute('data-insp')); });
+});
+
+// ---- terrain data ----
+var nx = D.nx, ny = D.ny, W = D.width, H = D.height, size = Math.max(W, H);
+var Z = new Float32Array(nx * ny), zmin = Infinity, zmax = -Infinity;
+D.z.forEach(function (z, i) {
+  Z[i] = z === null ? NaN : z;
+  if (z !== null) { zmin = Math.min(zmin, z); zmax = Math.max(zmax, z); }
+});
+var mid = (zmin + zmax) / 2, zspan = (zmax - zmin) || 1;
+
+$('zmin-lbl').textContent = 'Min: ' + zmin.toFixed(1) + ' m';
+$('zmax-lbl').textContent = 'Max: ' + zmax.toFixed(1) + ' m';
+$('dem-res-badge').textContent = nx + '×' + ny;
+$('status-crs').textContent = D.crs || 'Local CRS';
+$('status-stream').textContent = 'HQ (' + (nx * ny).toLocaleString() + ' pts)';
+
+// Configure Basemap Switcher Defaults
+if (D.basemap) {
+  $('opt-qgis-basemap').textContent = (D.basemapName || 'QGIS Basemap') + ' (Clipped)';
+  $('basemap-mode').value = 'qgis';
+} else {
+  $('opt-qgis-basemap').disabled = true;
+  $('basemap-mode').value = 'hypsometric';
+}
+
+function elev(u, v) {
+  var x = Math.min(nx - 1, Math.max(0, u * nx - 0.5)), y = Math.min(ny - 1, Math.max(0, v * ny - 0.5));
+  var c = Math.min(nx - 2, x | 0), r = Math.min(ny - 2, y | 0), fx = x - c, fy = y - r, i = r * nx + c;
+  var h = (Z[i] * (1 - fx) + Z[i + 1] * fx) * (1 - fy) + (Z[i + nx] * (1 - fx) + Z[i + nx + 1] * fx) * fy;
+  return h === h ? h : Z[Math.round(y) * nx + Math.round(x)];
+}
+function world(u, v, z) { return [(u - 0.5) * W / size, (z - mid) / size, (v - 0.5) * H / size]; }
+function slopeAt(u, v) {
+  var du = 1 / nx, dv = 1 / ny;
+  var gx = (elev(u + du, v) - elev(u - du, v)) / (2 * W / nx);
+  var gy = (elev(u, v + dv) - elev(u, v - dv)) / (2 * H / ny);
+  return Math.atan(Math.sqrt(gx * gx + gy * gy)) * 180 / Math.PI;
+}
+
+// ---- mesh ----
+var verts = new Float32Array(nx * ny * 7), n = 0, idx = [];
+function height(c, r, fallback) {
+  if (c < 0 || r < 0 || c >= nx || r >= ny) return fallback;
+  var z = Z[r * nx + c];
+  return z === z ? z : fallback;
+}
+for (var r = 0; r < ny; r++) {
+  for (var c = 0; c < nx; c++) {
+    var z = height(c, r, mid), u = (c + 0.5) / nx, v = (r + 0.5) / ny;
+    verts.set(world(u, v, z), n);
+    verts[n + 3] = u;
+    verts[n + 4] = v;
+    verts[n + 5] = (height(c + 1, r, z) - height(c - 1, r, z)) / (2 * W / nx);
+    verts[n + 6] = (height(c, r + 1, z) - height(c, r - 1, z)) / (2 * H / ny);
+    n += 7;
+  }
+}
+for (r = 0; r < ny - 1; r++) {
+  for (c = 0; c < nx - 1; c++) {
+    var a = r * nx + c, b = a + 1, d = a + nx, e = d + 1;
+    if (D.z[a] !== null && D.z[b] !== null && D.z[d] !== null) idx.push(a, d, b);
+    if (D.z[b] !== null && D.z[d] !== null && D.z[e] !== null) idx.push(b, d, e);
+  }
+}
+
+// ---- shaders (Dual Texture: Clipped Basemap + Design Overlay + Hypsometric Ramp + Contours) ----
+function shader(type, src) {
+  var s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+var prog = gl.createProgram();
+gl.attachShader(prog, shader(gl.VERTEX_SHADER,
+  'attribute vec3 pos; attribute vec2 uv, slope; attribute float lit, seen;' +
+  'uniform mat4 mvp; uniform float exag, zMinW, zSpanW;' +
+  'varying vec2 vUv, vSlope; varying vec3 vN; varying float vLit, vSeen, vH, vNormZ;' +
+  'void main(){ vUv = uv; vSlope = slope; vLit = lit; vSeen = seen; vH = pos.y;' +
+  ' vNormZ = clamp((pos.y - zMinW) / zSpanW, 0.0, 1.0);' +
+  ' vN = vec3(-slope.x*exag, 1.0, -slope.y*exag);' +
+  ' gl_Position = mvp * vec4(pos.x, pos.y*exag, pos.z, 1.0); }'));
+
+gl.attachShader(prog, shader(gl.FRAGMENT_SHADER,
+  'precision mediump float;' +
+  'varying vec2 vUv, vSlope; varying vec3 vN; varying float vLit, vSeen, vH, vNormZ;' +
+  'uniform sampler2D tex, baseTex; uniform vec3 light, colour, cut;' +
+  'uniform float sun, amb, opac, baseOpac, alpha, shed, contours;' +
+  'uniform int baseMode;' +
+  'vec3 hypsometric(float t) {' +
+  '  vec3 c0 = vec3(0.11, 0.31, 0.85);' +
+  '  vec3 c1 = vec3(0.06, 0.72, 0.51);' +
+  '  vec3 c2 = vec3(0.92, 0.70, 0.03);' +
+  '  vec3 c3 = vec3(0.96, 0.45, 0.09);' +
+  '  vec3 c4 = vec3(0.97, 0.98, 0.99);' +
+  '  if (t < 0.25) return mix(c0, c1, t / 0.25);' +
+  '  if (t < 0.55) return mix(c1, c2, (t - 0.25) / 0.30);' +
+  '  if (t < 0.82) return mix(c2, c3, (t - 0.55) / 0.27);' +
+  '  return mix(c3, c4, (t - 0.82) / 0.18);' +
+  '}' +
+  'void main(){ if (vUv.x < cut.x || vUv.y < cut.y || vH > cut.z) discard;' +
+  ' vec3 clay = vec3(0.72, 0.68, 0.60);' +
+  ' vec3 baseCol = clay;' +
+  ' if (baseMode == 1) {' +
+  '   vec4 b = texture2D(baseTex, vUv);' +
+  '   baseCol = mix(clay, b.rgb, b.a * baseOpac);' +
+  ' } else if (baseMode == 2) {' +
+  '   baseCol = mix(clay, hypsometric(vNormZ), baseOpac);' +
+  ' } else if (baseMode == 3) {' +
+  '   float sl = clamp(length(vSlope) / 1.2, 0.0, 1.0);' +
+  '   vec3 sc = mix(vec3(0.13, 0.77, 0.37), vec3(0.94, 0.27, 0.27), sl);' +
+  '   baseCol = mix(clay, sc, baseOpac);' +
+  ' }' +
+  ' vec4 t = texture2D(tex, vUv);' +
+  ' vec3 base = mix(baseCol, t.rgb, t.a * opac);' +
+  ' if (contours > 0.5) {' +
+  '   float cVal = fract(vNormZ * 20.0);' +
+  '   float line = smoothstep(0.06, 0.0, min(cVal, 1.0 - cVal));' +
+  '   base = mix(base, vec3(0.12, 0.14, 0.18), line * 0.55);' +
+  ' }' +
+  ' float diff = max(dot(normalize(vN), light), 0.0) * vLit;' +
+  ' vec3 col = base * (amb + sun * diff * colour);' +
+  ' if (shed > 0.5) col = mix(col, vSeen > 0.5 ? vec3(0.1,0.8,0.2) : vec3(0.85,0.15,0.1), 0.45);' +
+  ' gl_FragColor = vec4(col, alpha); }'));
+gl.linkProgram(prog);
+gl.useProgram(prog);
+
+function attribute(name, count, stride, offset) {
+  var loc = gl.getAttribLocation(prog, name);
+  gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc, count, gl.FLOAT, false, stride, offset);
+}
+function floatBuffer(data) {
+  var buffer = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+  return buffer;
+}
+function update(buffer, data) {
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  gl.bufferSubData(gl.ARRAY_BUFFER, 0, data);
+}
+floatBuffer(verts);
+attribute('pos', 3, 28, 0);
+attribute('uv', 2, 28, 12);
+attribute('slope', 2, 28, 20);
+var lit = new Float32Array(nx * ny).fill(1), seen = new Float32Array(nx * ny);
+var litBuffer = floatBuffer(lit);
+attribute('lit', 1, 0, 0);
+var seenBuffer = floatBuffer(seen);
+attribute('seen', 1, 0, 0);
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(idx), gl.STATIC_DRAW);
+
+// Initialize Texture Units 0 (Design Overlay) and 1 (Clipped Basemap)
+function createFallbackTexture(unit) {
+  var tex = gl.createTexture();
+  gl.activeTexture(unit);
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 0]));
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  return tex;
+}
+var overlayTex = createFallbackTexture(gl.TEXTURE0);
+var basemapTex = createFallbackTexture(gl.TEXTURE1);
+
+// ---- camera ----
+var yaw = 0, pitch = 0.8, dist = 1.6, target = [0, 0, 0], FOV = 0.4, is2D = false, savedPitch = 0.8;
+function axes() {
+  var cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+  return {right: [cy, 0, -sy], up: [-sy * sp, cp, -cy * sp], back: [sy * cp, sp, cy * cp]};
+}
+function currentMatrix() {
+  var f = 1 / Math.tan(FOV), near = 0.01, far = 50, A = axes();
+  var p = [f / (canvas.width / canvas.height), 0, 0, 0, 0, f, 0, 0,
+           0, 0, (far + near) / (near - far), -1, 0, 0, 2 * far * near / (near - far), 0];
+  function t(a) { return -(a[0] * target[0] + a[1] * target[1] + a[2] * target[2]); }
+  var m = [A.right[0], A.up[0], A.back[0], 0, A.right[1], A.up[1], A.back[1], 0,
+           A.right[2], A.up[2], A.back[2], 0, t(A.right), t(A.up), t(A.back) - dist, 1];
+  var out = [];
+  for (var col = 0; col < 4; col++)
+    for (var row = 0; row < 4; row++)
+      out[col * 4 + row] = p[row] * m[col * 4] + p[4 + row] * m[col * 4 + 1] +
+                           p[8 + row] * m[col * 4 + 2] + p[12 + row] * m[col * 4 + 3];
+  return out;
+}
+function project(m, u, v, z) {
+  var p = world(u, v, z), x = p[0], y = p[1] * val('exag'), q = p[2];
+  var w = m[3] * x + m[7] * y + m[11] * q + m[15];
+  if (w <= 0) return null;
+  return [((m[0] * x + m[4] * y + m[8] * q + m[12]) / w + 1) / 2 * canvas.width,
+          (1 - (m[1] * x + m[5] * y + m[9] * q + m[13]) / w) / 2 * canvas.height];
+}
+function cutTop() { return val('cutT') ? zmax - val('cutT') * (zmax - zmin) : Infinity; }
+function clipped(u, v, z) { return u < val('cutW') || v < val('cutN') || z > cutTop(); }
+
+function pick(mx, my) {
+  var A = axes(), ex = val('exag'), t = Math.tan(FOV);
+  var x = mx / canvas.width * 2 - 1, y = 1 - my / canvas.height * 2;
+  var o = [0, 1, 2].map(function (k) { return target[k] + A.back[k] * dist; });
+  var dir = [0, 1, 2].map(function (k) {
+    return A.right[k] * x * t * canvas.width / canvas.height + A.up[k] * y * t - A.back[k];
+  });
+  var len = Math.hypot(dir[0], dir[1], dir[2]);
+  dir = dir.map(function (k) { return k / len; });
+  var lo = [-W / size / 2, (zmin - mid) / size * ex - 0.001, -H / size / 2];
+  var hi = [W / size / 2, (zmax - mid) / size * ex + 0.001, H / size / 2];
+  var t0 = 0, t1 = 100;
+  for (var k = 0; k < 3; k++) {
+    var p = (lo[k] - o[k]) / (dir[k] || 1e-9), q = (hi[k] - o[k]) / (dir[k] || 1e-9);
+    t0 = Math.max(t0, Math.min(p, q));
+    t1 = Math.min(t1, Math.max(p, q));
+  }
+  if (t1 <= t0) return null;
+  function at(s) {
+    var u = (o[0] + dir[0] * s) * size / W + 0.5, v = (o[2] + dir[2] * s) * size / H + 0.5;
+    var h = u >= 0 && u <= 1 && v >= 0 && v <= 1 ? elev(u, v) : NaN;
+    if (clipped(u, v, h)) h = NaN;
+    return {u: u, v: v, z: h, diff: o[1] + dir[1] * s - (h - mid) / size * ex};
+  }
+  var steps = Math.min(4000, Math.max(50, Math.ceil((t1 - t0) / (0.5 * Math.min(W / nx, H / ny) / size))));
+  var prev = null, prevS = t0;
+  for (var i = 0; i <= steps; i++) {
+    var s = t0 + (t1 - t0) * i / steps + (i === 0 ? 1e-6 : i === steps ? -1e-6 : 0), now = at(s);
+    if (prev && now.diff === now.diff && (now.diff <= 0) !== (prev.diff <= 0)) {
+      var hit = at(prevS + (s - prevS) * prev.diff / (prev.diff - now.diff));
+      return hit.z === hit.z ? hit : now;
+    }
+    prev = now.diff === now.diff ? now : null;
+    prevS = s;
+  }
+  return null;
+}
+
+// ---- coordinates & Status Strip ----
+function lonLat(u, v) {
+  if (!D.lonlat) return null;
+  var x = Math.min(9.999999, Math.max(0, u * 10)), y = Math.min(9.999999, Math.max(0, v * 10));
+  var c = x | 0, r = y | 0, fx = x - c, fy = y - r, i = r * 11 + c, g = D.lonlat;
+  return [0, 1].map(function (k) {
+    return (g[i][k] * (1 - fx) + g[i + 1][k] * fx) * (1 - fy) + (g[i + 11][k] * (1 - fx) + g[i + 12][k] * fx) * fy;
+  });
+}
+function mapXY(u, v) {
+  var e = D.extent;
+  return [e[0] + u * (e[2] - e[0]), e[3] - v * (e[3] - e[1])];
+}
+function showReadout(p) {
+  if (!p) {
+    $('status-latlon').textContent = 'Lat --   Lon --';
+    $('status-xy').textContent = 'X --   Y --';
+    $('status-z').textContent = 'Z --';
+    $('status-slope').textContent = 'Slope --';
+    return;
+  }
+  var xy = mapXY(p.u, p.v), ll = lonLat(p.u, p.v), digits = Math.abs(D.extent[2]) <= 360 ? 6 : 1;
+  $('status-latlon').textContent = ll ? ('Lat ' + ll[1].toFixed(6) + '   Lon ' + ll[0].toFixed(6)) : 'Lat N/A   Lon N/A';
+  $('status-xy').textContent = 'X ' + xy[0].toFixed(digits) + '   Y ' + xy[1].toFixed(digits);
+  $('status-z').textContent = 'Z ' + p.z.toFixed(2) + ' m';
+  $('status-slope').textContent = 'Slope ' + slopeAt(p.u, p.v).toFixed(1) + '°';
+}
+
+// ---- Context Inspector Feature Card ----
+var selectedFeature = null;
+function inspectLocation(title, u, v, z) {
+  selectedFeature = {name: title, u: u, v: v, z: z};
+  var xy = mapXY(u, v), ll = lonLat(u, v), digits = Math.abs(D.extent[2]) <= 360 ? 6 : 1;
+  $('feature-empty').style.display = 'none';
+  $('feature-card').style.display = 'block';
+  $('feat-name').textContent = title;
+  var rows = [
+    ['Elevation (Z)', z.toFixed(2) + ' m'],
+    ['Terrain Slope', slopeAt(u, v).toFixed(2) + ' °'],
+    ['Projected X', xy[0].toFixed(digits)],
+    ['Projected Y', xy[1].toFixed(digits)],
+    ['CRS', D.crs || 'Local']
+  ];
+  if (ll) {
+    rows.push(['Latitude', ll[1].toFixed(6) + '°']);
+    rows.push(['Longitude', ll[0].toFixed(6) + '°']);
+  }
+  $('feat-attrs').innerHTML = rows.map(function (r) {
+    return '<tr><td>' + r[0] + '</td><td><strong>' + r[1] + '</strong></td></tr>';
+  }).join('');
+  openInspector('feature');
+}
+$('feat-zoom').addEventListener('click', function () {
+  if (!selectedFeature) return;
+  var w = world(selectedFeature.u, selectedFeature.v, selectedFeature.z);
+  flyTo({yaw: yaw, pitch: Math.max(0.45, pitch), dist: 0.45, target: [w[0], w[1] * val('exag'), w[2]]});
+});
+
+// ---- sun and shadows ----
+function sunPosition(date, hours, tz, lat, lon) {
+  var rad = Math.PI / 180;
+  var day = Math.round((date - Date.UTC(date.getUTCFullYear(), 0, 1)) / 864e5) + 1;
+  var g = 2 * Math.PI / 365 * (day - 1 + (hours - 12) / 24);
+  var eq = 229.18 * (0.000075 + 0.001868 * Math.cos(g) - 0.032077 * Math.sin(g) -
+                     0.014615 * Math.cos(2 * g) - 0.040849 * Math.sin(2 * g));
+  var dec = 0.006918 - 0.399912 * Math.cos(g) + 0.070257 * Math.sin(g) - 0.006758 * Math.cos(2 * g) +
+            0.000907 * Math.sin(2 * g) - 0.002697 * Math.cos(3 * g) + 0.00148 * Math.sin(3 * g);
+  var ha = ((hours * 60 + eq + 4 * lon - 60 * tz) / 4 - 180) * rad, la = lat * rad;
+  var up = Math.sin(la) * Math.sin(dec) + Math.cos(la) * Math.cos(dec) * Math.cos(ha);
+  return {alt: Math.asin(Math.max(-1, Math.min(1, up))) / rad,
+          az: (Math.atan2(Math.sin(ha), Math.cos(ha) * Math.sin(la) - Math.tan(dec) * Math.cos(la)) / rad + 540) % 360};
+}
+var night = false;
+function applyDate() {
+  var on = $('byDate').checked && !!D.lonlat, t = val('time');
+  var hh = Math.floor(t), mm = Math.round((t - hh) * 60);
+  $('timeText').textContent = ('0' + hh).slice(-2) + ':' + ('0' + mm).slice(-2);
+  $('az').disabled = $('alt').disabled = on;
+  night = false;
+  if (!on || !$('date').value) return;
+  var ll = lonLat(0.5, 0.5);
+  var s = sunPosition(new Date($('date').value + 'T00:00:00Z'), t, val('tz') || 0, ll[1], ll[0]);
+  night = s.alt <= 0;
+  $('az').value = s.az;
+  $('alt').value = Math.max(0, s.alt);
+}
+function gridAzimuth() { return val('az') * Math.PI / 180 + ($('byDate').checked ? D.north || 0 : 0); }
+
+var shadowKey = '', shadowTimer = null;
+function computeShadows() {
+  var az = gridAzimuth(), rise = Math.tan(val('alt') * Math.PI / 180);
+  var step = Math.min(W / nx, H / ny), du = Math.sin(az) * step / W, dv = -Math.cos(az) * step / H;
+  for (var i = 0; i < nx * ny; i++) {
+    var u = (i % nx + 0.5) / nx, v = (Math.floor(i / nx) + 0.5) / ny, h = Z[i] + 0.05, light = night ? 0 : 1;
+    while (light) {
+      u += du; v += dv; h += rise * step;
+      if (u < 0 || u > 1 || v < 0 || v > 1 || h > zmax) break;
+      if (elev(u, v) > h) light = 0;
+    }
+    lit[i] = light;
+  }
+  update(litBuffer, lit);
+}
+function refreshShadows() {
+  var key = $('shadows').checked ? [$('az').value, $('alt').value, night, $('byDate').checked].join() : '';
+  if (key === shadowKey) return;
+  shadowKey = key;
+  clearTimeout(shadowTimer);
+  shadowTimer = setTimeout(function () {
+    if (key) computeShadows(); else update(litBuffer, lit.fill(1));
+    draw();
+  }, 60);
+}
+
+// ---- line of sight & viewshed ----
+function blockedAt(a, za, b, zb) {
+  var du = b.u - a.u, dv = b.v - a.v, length = Math.hypot(du * W, dv * H);
+  var steps = Math.ceil(Math.max(Math.abs(du) * nx, Math.abs(dv) * ny));
+  for (var i = 1; i < steps; i++) {
+    var t = i / steps, bulge = t * (1 - t) * length * length * 0.87 / (2 * 6371000);
+    if (elev(a.u + du * t, a.v + dv * t) + bulge > za + (zb - za) * t + 0.05) return t;
+  }
+  return null;
+}
+function computeViewshed(from) {
+  var za = from.z + (val('eye') || 0), tall = val('tgt') || 0, count = 0, total = 0;
+  for (var i = 0; i < nx * ny; i++) {
+    if (Z[i] !== Z[i]) { seen[i] = 0; continue; }
+    var to = {u: (i % nx + 0.5) / nx, v: (Math.floor(i / nx) + 0.5) / ny};
+    seen[i] = blockedAt(from, za, to, Z[i] + tall) === null ? 1 : 0;
+    count += seen[i];
+    total++;
+  }
+  update(seenBuffer, seen);
+  return count / total;
+}
+
+// ---- tools & pins ----
+var tool = null, active = null, pts = [], profile = null, marker = null;
+var items = [];
+(D.pins || []).forEach(function (p) {
+  var h = elev(p.u, p.v);
+  items.push({pin: true, name: p.name, fixed: true, u: p.u, v: p.v, z: h === h ? h : mid});
+});
+
+function renderPinList() {
+  var list = $('pin-list');
+  list.textContent = '';
+  items.filter(function (it) { return it.pin; }).forEach(function (pin) {
+    var btn = document.createElement('button');
+    btn.className = 'search-item';
+    btn.style.width = '100%';
+    btn.style.marginTop = '3px';
+    btn.textContent = '📍 ' + pin.name;
+    btn.onclick = function () {
+      inspectLocation(pin.name, pin.u, pin.v, pin.z);
+      var w = world(pin.u, pin.v, pin.z);
+      flyTo({yaw: yaw, pitch: pitch, dist: Math.min(dist, 0.7), target: [w[0], w[1] * val('exag'), w[2]]});
+    };
+    list.appendChild(btn);
+  });
+}
+renderPinList();
+
+function runSearch() {
+  var q = $('search-input').value.trim();
+  var res = $('search-results');
+  res.textContent = '';
+  if (!q) return;
+
+  var nums = q.split(/[\s,]+/).map(Number);
+  if (nums.length === 2 && !isNaN(nums[0]) && !isNaN(nums[1])) {
+    var a = nums[0], b = nums[1], e = D.extent;
+    if (a >= e[0] && a <= e[2] && b >= e[1] && b <= e[3]) {
+      var u = (a - e[0]) / (e[2] - e[0]), v = (e[3] - b) / (e[3] - e[1]), z = elev(u, v);
+      var btn = document.createElement('button');
+      btn.className = 'search-item';
+      btn.textContent = 'Jump to Projected X: ' + a + ', Y: ' + b;
+      btn.onclick = function () {
+        var w = world(u, v, z);
+        flyTo({yaw: yaw, pitch: pitch, dist: 0.5, target: [w[0], w[1] * val('exag'), w[2]]});
+        inspectLocation('Coordinate (' + a + ', ' + b + ')', u, v, z);
+        togglePopover(null);
+      };
+      res.appendChild(btn);
+    } else if (D.lonlat) {
+      var bestIdx = -1, bestDist = Infinity;
+      D.lonlat.forEach(function (ll, idx) {
+        var d = Math.hypot(ll[1] - a, ll[0] - b);
+        if (d < bestDist) { bestDist = d; bestIdx = idx; }
+      });
+      if (bestIdx >= 0 && bestDist < 2.0) {
+        var gu = (bestIdx % 11) / 10, gv = Math.floor(bestIdx / 11) / 10, gz = elev(gu, gv);
+        var btn2 = document.createElement('button');
+        btn2.className = 'search-item';
+        btn2.textContent = 'Jump near Lat: ' + a + ', Lon: ' + b;
+        btn2.onclick = function () {
+          var w = world(gu, gv, gz);
+          flyTo({yaw: yaw, pitch: pitch, dist: 0.5, target: [w[0], w[1] * val('exag'), w[2]]});
+          inspectLocation('Lat ' + a + ', Lon ' + b, gu, gv, gz);
+          togglePopover(null);
+        };
+        res.appendChild(btn2);
+      }
+    }
+  }
+
+  items.filter(function (it) {
+    return it.pin && it.name.toLowerCase().indexOf(q.toLowerCase()) >= 0;
+  }).forEach(function (pin) {
+    var btn = document.createElement('button');
+    btn.className = 'search-item';
+    btn.textContent = '📍 ' + pin.name;
+    btn.onclick = function () {
+      var w = world(pin.u, pin.v, pin.z);
+      flyTo({yaw: yaw, pitch: pitch, dist: 0.5, target: [w[0], w[1] * val('exag'), w[2]]});
+      inspectLocation(pin.name, pin.u, pin.v, pin.z);
+      togglePopover(null);
+    };
+    res.appendChild(btn);
+  });
+
+  if (!res.children.length) {
+    var empty = document.createElement('small');
+    empty.textContent = 'No matching pins or coordinates inside DEM extent.';
+    res.appendChild(empty);
+  }
+}
+$('search-input').addEventListener('input', runSearch);
+$('search-go').addEventListener('click', runSearch);
+
+function metres(a, b) { return Math.hypot((b.u - a.u) * W, (b.v - a.v) * H); }
+function fmt(d) { return d >= 1000 ? (d / 1000).toFixed(3) + ' km' : d.toFixed(1) + ' m'; }
+function fmtArea(a) { return a >= 10000 ? (a / 10000).toFixed(3) + ' ha' : a.toFixed(1) + ' m²'; }
+function sample(a, b, count) {
+  var out = [];
+  for (var i = 0; i <= count; i++) {
+    var u = a.u + (b.u - a.u) * i / count, v = a.v + (b.v - a.v) * i / count;
+    out.push({u: u, v: v, z: elev(u, v)});
+  }
+  return out;
+}
+function fine(a, b) { return Math.max(2, Math.ceil(Math.max(Math.abs(b.u - a.u) * nx, Math.abs(b.v - a.v) * ny))); }
+
+function areaOf(poly) {
+  var plan = 0, cells = 0, surface = 0;
+  poly.forEach(function (p, i) {
+    var q = poly[(i + 1) % poly.length];
+    plan += p.u * W * q.v * H - q.u * W * p.v * H;
+  });
+  plan = Math.abs(plan) / 2;
+  function inside(u, v) {
+    var yes = false;
+    for (var i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      var p = poly[i], q = poly[j];
+      if ((p.v > v) !== (q.v > v) && u < (q.u - p.u) * (v - p.v) / (q.v - p.v) + p.u) yes = !yes;
+    }
+    return yes;
+  }
+  for (var i = 0; i < nx * ny; i++) {
+    var u = (i % nx + 0.5) / nx, v = (Math.floor(i / nx) + 0.5) / ny;
+    if (Z[i] !== Z[i] || !inside(u, v)) continue;
+    var s = Math.tan(slopeAt(u, v) * Math.PI / 180);
+    if (s !== s) continue;
+    surface += Math.sqrt(1 + s * s);
+    cells++;
+  }
+  return {plan: plan, surface: cells ? plan * surface / cells : null};
+}
+
+function report(lines, title) {
+  if (!lines) {
+    closeDock();
+    return;
+  }
+  openDock(title || 'Analytical Results');
+  $('resultText').textContent = '';
+  lines.forEach(function (line) {
+    var div = document.createElement('div');
+    div.textContent = line;
+    $('resultText').appendChild(div);
+  });
+  $('chart-wrap').style.display = profile ? 'flex' : 'none';
+  $('csv').style.display = profile ? 'inline-block' : 'none';
+}
+
+function measure() {
+  profile = null;
+  var first = pts[0], last = pts[pts.length - 1];
+  if (active === 'distance') {
+    if (pts.length < 2) return report(['Click the next point on the terrain...'], 'Distance & Slope Measurement');
+    var flat = 0, direct = 0, ground = 0;
+    for (var i = 1; i < pts.length; i++) {
+      var a = pts[i - 1], b = pts[i], line = sample(a, b, fine(a, b)), step = metres(a, b) / (line.length - 1);
+      flat += metres(a, b);
+      direct += Math.hypot(metres(a, b), b.z - a.z);
+      for (var k = 1; k < line.length; k++) ground += Math.hypot(step, (line[k].z - line[k - 1].z) || 0);
+    }
+    var p = pts[pts.length - 2], run = metres(p, last), rise = last.z - p.z;
+    report([
+      'Horizontal: ' + fmt(flat),
+      'Straight 3D: ' + fmt(direct),
+      'Along Ground: ' + fmt(ground),
+      'Elevation Δ: ' + (last.z - first.z).toFixed(2) + ' m',
+      'Last Segment Slope: ' + (Math.atan2(rise, run) * 180 / Math.PI).toFixed(2) + '° (' +
+        (run ? (rise / run * 100).toFixed(1) : '-') + '%)'
+    ], 'Distance & Slope Measurement');
+  } else if (active === 'area') {
+    if (pts.length < 3) return report(['Click at least 3 points to enclose an area...'], 'Area Measurement');
+    var area = areaOf(pts);
+    report([
+      'Planar (Map) Area: ' + fmtArea(area.plan),
+      '3D Surface Area: ' + (area.surface === null ? 'Polygon too small' : fmtArea(area.surface))
+    ], 'Area Measurement');
+  } else if (active === 'profile') {
+    if (pts.length < 2) return report(['Click the end point for the cross-section...'], 'Elevation Cross-Section Profile');
+    var along = 0;
+    profile = [];
+    for (var s = 1; s < pts.length; s++) {
+      var seg = sample(pts[s - 1], pts[s], fine(pts[s - 1], pts[s])), len = metres(pts[s - 1], pts[s]);
+      seg.forEach(function (q, j) {
+        if (s > 1 && j === 0) return;
+        profile.push({d: along + len * j / (seg.length - 1), u: q.u, v: q.v, z: q.z});
+      });
+      along += len;
+    }
+    report([
+      'Section Length: ' + fmt(along),
+      'Start Z: ' + first.z.toFixed(2) + ' m',
+      'End Z: ' + last.z.toFixed(2) + ' m',
+      'Hover chart to track position on 3D terrain.'
+    ], 'Elevation Cross-Section Profile');
+    drawChart(null);
+  } else if (active === 'sight') {
+    if (pts.length < 2) return report(['Click target point on the terrain...'], 'Line of Sight Analysis');
+    var t = blockedAt(first, first.z + (val('eye') || 0), last, last.z + (val('tgt') || 0));
+    pts.blocked = t;
+    report([
+      t === null ? 'Status: TARGET VISIBLE' : 'Status: BLOCKED at ' + fmt(t * metres(first, last)),
+      'Total Distance: ' + fmt(metres(first, last))
+    ], 'Line of Sight Analysis');
+  } else if (active === 'shed') {
+    report(['Computing viewshed visibility...'], 'Viewshed Analysis');
+    setTimeout(function () {
+      if (active !== 'shed' || !pts.length) return;
+      var share = computeViewshed(pts[0]);
+      report([
+        'Visible (Green): ' + (share * 100).toFixed(1) + '% of terrain',
+        'Occluded (Red): ' + ((1 - share) * 100).toFixed(1) + '% of terrain'
+      ], 'Viewshed Analysis');
+      draw();
+    }, 30);
+  }
+}
+
+function drawChart(hover) {
+  var cEl = $('chart');
+  cEl.width = cEl.clientWidth || 600;
+  var Wc = cEl.width, Hc = cEl.height;
+  var c = cEl.getContext('2d'), lo = Infinity, hi = -Infinity, total = profile[profile.length - 1].d;
+  profile.forEach(function (p) { if (p.z === p.z) { lo = Math.min(lo, p.z); hi = Math.max(hi, p.z); } });
+  var span = hi - lo || 1;
+  function x(d) { return 52 + (Wc - 68) * d / (total || 1); }
+  function y(z) { return (Hc - 26) - (Hc - 44) * (z - lo) / span; }
+  c.clearRect(0, 0, Wc, Hc);
+  c.strokeStyle = 'rgba(255,255,255,0.2)';
+  c.strokeRect(52, 18, Wc - 68, Hc - 44);
+  c.strokeStyle = '#3b82f6';
+  c.lineWidth = 2.2;
+  c.beginPath();
+  var pen = false;
+  profile.forEach(function (p) {
+    if (p.z !== p.z) { pen = false; return; }
+    c[pen ? 'lineTo' : 'moveTo'](x(p.d), y(p.z));
+    pen = true;
+  });
+  c.stroke();
+  c.lineWidth = 1;
+  c.fillStyle = '#cbd5e1';
+  c.font = '11px sans-serif';
+  c.textAlign = 'right';
+  c.fillText(hi.toFixed(1) + 'm', 46, 24);
+  c.fillText(lo.toFixed(1) + 'm', 46, Hc - 26);
+  c.fillText(fmt(total), Wc - 16, Hc - 10);
+  c.textAlign = 'left';
+  c.fillText('0 m', 52, Hc - 10);
+  if (hover) {
+    c.fillStyle = '#ef4444';
+    c.beginPath();
+    c.arc(x(hover.d), y(hover.z), 4.5, 0, 7);
+    c.fill();
+    c.fillStyle = '#fff';
+    c.fillText(fmt(hover.d) + '  |  Z: ' + hover.z.toFixed(2) + ' m', 58, 13);
+  }
+}
+$('chart').addEventListener('pointermove', function (ev) {
+  if (!profile) return;
+  var Wc = $('chart').width;
+  var d = (ev.offsetX - 52) / (Wc - 68) * profile[profile.length - 1].d;
+  marker = profile.reduce(function (a, b) { return Math.abs(b.d - d) < Math.abs(a.d - d) ? b : a; });
+  if (marker.z !== marker.z) marker = null;
+  drawChart(marker);
+  draw();
+});
+$('csv').addEventListener('click', function () {
+  var rows = ['distance_m,x,y,elevation_m'].concat(profile.map(function (p) {
+    var xy = mapXY(p.u, p.v);
+    return [p.d.toFixed(2), xy[0], xy[1], p.z === p.z ? p.z.toFixed(3) : ''].join(',');
+  }));
+  download(URL.createObjectURL(new Blob([rows.join('\n')], {type: 'text/csv'})), 'profile.csv');
+});
+
+function clearMeasure() {
+  active = null; pts = []; profile = null; marker = null;
+  report(null);
+  draw();
+}
+function setTool(name) {
+  tool = tool === name ? null : name;
+  document.querySelectorAll('[data-tool]').forEach(function (b) {
+    b.classList.toggle('on', b.getAttribute('data-tool') === tool);
+  });
+  canvas.style.cursor = tool ? 'crosshair' : 'default';
+}
+function place(x, y) {
+  if (tool === 'text' || tool === 'pin') {
+    var item = {pin: tool === 'pin'}, hit = pick(x, y);
+    if (item.pin && !hit) return;
+    if (item.pin) { item.u = hit.u; item.v = hit.v; item.z = hit.z; }
+    else { item.x = x / canvas.width; item.y = y / canvas.height; }
+    item.name = window.prompt(item.pin ? 'Location pin name' : 'Annotation text');
+    if (item.name) {
+      items.push(item);
+      renderPinList();
+    }
+    setTool(tool);
+  } else if (tool) {
+    var p = pick(x, y);
+    if (!p) return;
+    if (active !== tool || tool === 'shed' || (tool === 'sight' && pts.length > 1)) { pts = []; active = tool; }
+    pts.push(p);
+    measure();
+  } else {
+    var m = currentMatrix(), clickedPin = null;
+    items.forEach(function (it) {
+      if (!it.pin || clipped(it.u, it.v, it.z)) return;
+      var scr = project(m, it.u, it.v, it.z);
+      if (scr && Math.hypot(scr[0] - x, (scr[1] - 24 * getDpr()) - y) < 22 * getDpr()) clickedPin = it;
+    });
+    if (clickedPin) {
+      inspectLocation(clickedPin.name, clickedPin.u, clickedPin.v, clickedPin.z);
+    } else {
+      var surf = pick(x, y);
+      if (surf) inspectLocation('Terrain Sample Point', surf.u, surf.v, surf.z);
+    }
+  }
+  draw();
+}
+document.querySelectorAll('[data-tool]').forEach(function (b) {
+  b.addEventListener('click', function () {
+    if (active && tool !== b.getAttribute('data-tool')) clearMeasure();
+    setTool(b.getAttribute('data-tool'));
+  });
+});
+document.querySelectorAll('.clear').forEach(function (b) {
+  b.addEventListener('click', function () { if (tool) setTool(tool); clearMeasure(); });
+});
+$('undo').addEventListener('click', function () {
+  if (items.length && !items[items.length - 1].fixed) {
+    items.pop();
+    renderPinList();
+  }
+  draw();
+});
+
+// ---- labels, font styling, and measurement graphics ----
+var caption = '';
+function hexToRgba(hex, alpha) {
+  var r = parseInt(hex.substr(1, 2), 16), g = parseInt(hex.substr(3, 2), 16), b = parseInt(hex.substr(5, 2), 16);
+  return 'rgba(' + r + ',' + g + ',' + b + ',' + alpha + ')';
+}
+function composeFont(px) {
+  var weight = $('font-bold').classList.contains('on') ? 'bold ' : 'normal ';
+  var style = $('font-italic').classList.contains('on') ? 'italic ' : '';
+  var family = $('font-family').value;
+  return style + weight + px + 'px ' + family;
+}
+function boxText(rawText, x, y, px) {
+  var text = $('font-upper').classList.contains('on') ? rawText.toUpperCase() : rawText;
+  ctx.font = composeFont(px);
+  var w = ctx.measureText(text).width + px * 1.1;
+  var badgeMode = $('badge-style').value;
+  var textColor = $('font-color').value;
+  var fillHex = $('badge-bg').value;
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  if (badgeMode === 'halo') {
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = Math.max(2.5, px * 0.22);
+    ctx.strokeStyle = 'rgba(10, 14, 22, 0.88)';
+    ctx.strokeText(text, x, y);
+    ctx.fillStyle = textColor;
+    ctx.fillText(text, x, y);
+    return;
+  }
+
+  ctx.fillStyle = badgeMode === 'light' ? 'rgba(248, 250, 252, 0.92)' : hexToRgba(fillHex, 0.86);
+  ctx.fillRect(x - w / 2, y - px * 0.8, w, px * 1.6);
+  ctx.strokeStyle = badgeMode === 'light' ? 'rgba(15, 23, 42, 0.28)' : 'rgba(255, 255, 255, 0.25)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x - w / 2, y - px * 0.8, w, px * 1.6);
+
+  ctx.fillStyle = badgeMode === 'light' && textColor.toLowerCase() === '#f8fafc' ? '#0f172a' : textColor;
+  ctx.fillText(text, x, y);
+}
+function dot(p, colour, radius) {
+  if (!p) return;
+  ctx.fillStyle = colour;
+  ctx.beginPath(); ctx.arc(p[0], p[1], radius, 0, 2 * Math.PI); ctx.fill();
+}
+function path(points, colour, dpr) {
+  ctx.strokeStyle = colour;
+  ctx.lineWidth = 3 * (dpr || 1);
+  ctx.beginPath();
+  var pen = false;
+  points.forEach(function (p) {
+    if (!p) { pen = false; return; }
+    ctx[pen ? 'lineTo' : 'moveTo'](p[0], p[1]);
+    pen = true;
+  });
+  ctx.stroke();
+}
+function drawMeasure(m, dpr) {
+  function onGround(p) { return p.z === p.z ? project(m, p.u, p.v, p.z) : null; }
+  if (active === 'sight' && pts.length === 2) {
+    var a = pts[0], b = pts[1], za = a.z + (val('eye') || 0), zb = b.z + (val('tgt') || 0);
+    var t = pts.blocked === null ? 1 : pts.blocked;
+    var cutAt = project(m, a.u + (b.u - a.u) * t, a.v + (b.v - a.v) * t, za + (zb - za) * t);
+    var from = project(m, a.u, a.v, za), to = project(m, b.u, b.v, zb);
+    path([onGround(a), from], '#e2e8f0', dpr);
+    path([onGround(b), to], '#e2e8f0', dpr);
+    path([from, cutAt], '#22c55e', dpr);
+    if (t < 1) { path([cutAt, to], '#ef4444', dpr); dot(cutAt, '#ef4444', 6 * dpr); }
+  } else if (active !== 'shed' && active !== 'sight') {
+    var closed = active === 'area' && pts.length > 2 ? pts.concat([pts[0]]) : pts;
+    for (var i = 1; i < closed.length; i++) {
+      path(sample(closed[i - 1], closed[i], 80).map(onGround), '#f59e0b', dpr);
+      if (active === 'distance') {
+        var half = onGround(sample(closed[i - 1], closed[i], 2)[1]);
+        if (half) boxText(fmt(metres(closed[i - 1], closed[i])), half[0], half[1] - 12 * dpr, 11 * dpr);
+      }
+    }
+  }
+  pts.forEach(function (p) { dot(onGround(p), '#3b82f6', 5 * dpr); });
+  if (marker) dot(onGround(marker), '#ef4444', 7 * dpr);
+}
+function drawLabels() {
+  var dpr = getDpr();
+  labels.width = canvas.width;
+  labels.height = canvas.height;
+  var m = currentMatrix(), px = val('fsize') * dpr, pinCol = $('pin-color').value;
+  drawMeasure(m, dpr);
+  items.forEach(function (it) {
+    if (!it.pin) { boxText(it.name, it.x * labels.width, it.y * labels.height, px); return; }
+    var p = clipped(it.u, it.v, it.z) ? null : project(m, it.u, it.v, it.z);
+    if (!p) return;
+    path([p, [p[0], p[1] - 28 * dpr]], '#f8fafc', dpr);
+    dot([p[0], p[1] - 28 * dpr], pinCol, 6.5 * dpr);
+    boxText(it.name, p[0], p[1] - 36 * dpr - px, px);
+  });
+  if ($('title').value) boxText($('title').value, labels.width / 2, 68 * dpr, px * 1.4);
+  if (caption) boxText(caption, labels.width / 2, labels.height - px * 5, px * 1.2);
+}
+
+// ---- drawing ----
+function uni(name) { return gl.getUniformLocation(prog, name); }
+function draw() {
+  var dpr = getDpr();
+  canvas.width = Math.round(canvas.clientWidth * dpr);
+  canvas.height = Math.round(canvas.clientHeight * dpr);
+  gl.viewport(0, 0, canvas.width, canvas.height);
+
+  var terrainVisible = $('toggle-terrain').checked;
+  var effectiveAlpha = terrainVisible ? val('alpha') : 0;
+  var effectiveOpac = $('toggle-overlay').checked ? val('opac') : 0;
+  var basemapOn = $('toggle-basemap').checked;
+  var modeStr = $('basemap-mode').value;
+  var baseMode = 0;
+  if (basemapOn) {
+    if (modeStr === 'qgis' && D.basemap) baseMode = 1;
+    else if (modeStr === 'hypsometric') baseMode = 2;
+    else if (modeStr === 'slope') baseMode = 3;
+  }
+
+  var see = effectiveAlpha < 1;
+  if (see) { gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); }
+  else { gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); }
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  gl.clearColor(0.08, 0.11, 0.16, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, overlayTex);
+  gl.uniform1i(uni('tex'), 0);
+
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, basemapTex);
+  gl.uniform1i(uni('baseTex'), 1);
+
+  var az = gridAzimuth(), alt = val('alt') * Math.PI / 180, hex = $('colour').value;
+  gl.uniform3f(uni('light'), Math.cos(alt) * Math.sin(az), Math.sin(alt), -Math.cos(alt) * Math.cos(az));
+  gl.uniform3f(uni('colour'), parseInt(hex.substr(1, 2), 16) / 255,
+               parseInt(hex.substr(3, 2), 16) / 255, parseInt(hex.substr(5, 2), 16) / 255);
+  gl.uniform3f(uni('cut'), val('cutW'), val('cutN'), val('cutT') ? (cutTop() - mid) / size : 10);
+  ['amb', 'exag'].forEach(function (id) { gl.uniform1f(uni(id), val(id)); });
+  gl.uniform1f(uni('zMinW'), (zmin - mid) / size);
+  gl.uniform1f(uni('zSpanW'), zspan / size);
+  gl.uniform1f(uni('opac'), effectiveOpac);
+  gl.uniform1f(uni('baseOpac'), val('baseOpac'));
+  gl.uniform1i(uni('baseMode'), baseMode);
+  gl.uniform1f(uni('contours'), $('toggle-contours').checked ? 1 : 0);
+  gl.uniform1f(uni('alpha'), effectiveAlpha);
+  gl.uniform1f(uni('sun'), night ? 0 : val('sun'));
+  gl.uniform1f(uni('shed'), active === 'shed' && pts.length ? 1 : 0);
+  gl.uniformMatrix4fv(uni('mvp'), false, currentMatrix());
+  if (effectiveAlpha > 0) gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_INT, 0);
+  $('needle').style.transform = 'rotate(' + ((D.north || 0) + yaw) + 'rad)';
+  drawLabels();
+}
+
+// ---- viewpoints, 2D/3D toggle, and tour ----
+var storeKey = 'design3d:' + D.crs + ':' + D.extent.join(','), views = [], flight = 0;
+try { views = JSON.parse(localStorage.getItem(storeKey)) || []; } catch (err) {}
+function storeViews() { try { localStorage.setItem(storeKey, JSON.stringify(views)); } catch (err) {} }
+function stopFlight() { flight++; caption = ''; $('tour').textContent = 'Play Tour'; }
+function flyTo(view, done) {
+  var run = ++flight, start = null, y0 = yaw, p0 = pitch, d0 = dist, t0 = target.slice();
+  var turn = Math.atan2(Math.sin(view.yaw - y0), Math.cos(view.yaw - y0));
+  requestAnimationFrame(function frame(now) {
+    if (run !== flight) return;
+    if (start === null) start = now;
+    var t = Math.min(1, (now - start) / 1400), k = t * t * (3 - 2 * t);
+    yaw = y0 + turn * k;
+    pitch = p0 + (view.pitch - p0) * k;
+    dist = d0 + (view.dist - d0) * k;
+    target = t0.map(function (a, i) { return a + (view.target[i] - a) * k; });
+    draw();
+    if (t < 1) requestAnimationFrame(frame); else if (done) done(run);
+  });
+}
+function listViews() {
+  $('views').textContent = '';
+  views.forEach(function (view, i) {
+    var row = document.createElement('div'), go = document.createElement('button'), del = document.createElement('button');
+    row.className = 'view-row';
+    go.className = 'btn';
+    go.textContent = view.name;
+    del.className = 'btn danger';
+    del.textContent = '×';
+    go.onclick = function () { stopFlight(); flyTo(view); };
+    del.onclick = function () { views.splice(i, 1); storeViews(); listViews(); };
+    row.appendChild(go);
+    row.appendChild(del);
+    $('views').appendChild(row);
+  });
+}
+$('saveView').addEventListener('click', function () {
+  var name = window.prompt('Bookmark name', 'View ' + (views.length + 1));
+  if (!name) return;
+  views.push({name: name, yaw: yaw, pitch: pitch, dist: dist, target: target.slice()});
+  storeViews();
+  listViews();
+});
+$('tour').addEventListener('click', function () {
+  if ($('tour').textContent === 'Stop Tour') { stopFlight(); draw(); return; }
+  if (!views.length) { window.alert('Save at least one camera bookmark first.'); return; }
+  $('tour').textContent = 'Stop Tour';
+  (function next(i) {
+    if (i >= views.length) { stopFlight(); draw(); return; }
+    caption = views[i].name;
+    flyTo(views[i], function (run) {
+      setTimeout(function () { if (run === flight) next(i + 1); }, 1800);
+    });
+  })(0);
+});
+
+$('toggle2D').addEventListener('click', function () {
+  stopFlight();
+  is2D = !is2D;
+  $('toggle2D').classList.toggle('active', is2D);
+  $('toggle2D').textContent = is2D ? '2D' : '3D';
+  if (is2D) {
+    savedPitch = pitch;
+    flyTo({yaw: -(D.north || 0), pitch: 1.545, dist: dist, target: target.slice()});
+  } else {
+    flyTo({yaw: yaw, pitch: savedPitch < 1.4 ? savedPitch : 0.8, dist: dist, target: target.slice()});
+  }
+});
+
+$('home').addEventListener('click', function () {
+  stopFlight();
+  is2D = false;
+  $('toggle2D').classList.remove('active');
+  $('toggle2D').textContent = '3D';
+  flyTo({yaw: 0, pitch: 0.8, dist: 1.6, target: [0, $('bottom-dock').classList.contains('open') ? -0.06 : 0, 0]});
+});
+$('compass').addEventListener('click', function () {
+  stopFlight();
+  flyTo({yaw: -(D.north || 0), pitch: pitch, dist: dist, target: target.slice()});
+});
+
+// ---- play a day ----
+var dayTimer = null;
+$('playDay').addEventListener('click', function () {
+  if (dayTimer) { clearInterval(dayTimer); dayTimer = null; $('playDay').textContent = 'Play Day'; return; }
+  if (!D.lonlat) { window.alert('The DEM has no coordinate system, so the sun cannot be calculated.'); return; }
+  $('byDate').checked = true;
+  $('time').value = 5;
+  $('playDay').textContent = 'Stop';
+  dayTimer = setInterval(function () {
+    $('time').value = val('time') + 0.25;
+    settingsChanged();
+    if (val('time') >= 20) $('playDay').click();
+  }, 250);
+});
+
+// ---- image and video export ----
+function composite(out) {
+  var c = out.getContext('2d');
+  c.drawImage(canvas, 0, 0, out.width, out.height);
+  c.drawImage(labels, 0, 0, out.width, out.height);
+}
+function snapshot() {
+  var out = document.createElement('canvas');
+  out.width = canvas.width - canvas.width % 2;
+  out.height = canvas.height - canvas.height % 2;
+  composite(out);
+  return out;
+}
+function download(url, name) {
+  var link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+var recorder = null;
+function toggleRecording(spin) {
+  if (recorder) { recorder.stop(); return; }
+  var out = snapshot();
+  if (!window.MediaRecorder || !out.captureStream) {
+    window.alert('This browser cannot record video. Use Chrome, Edge or Firefox.');
+    return;
+  }
+  var type = ['video/mp4;codecs=avc1', 'video/webm;codecs=vp9', 'video/webm']
+    .filter(function (t) { return MediaRecorder.isTypeSupported(t); })[0];
+  var button = $(spin ? 'spin' : 'record'), other = $(spin ? 'record' : 'spin');
+  var label = button.textContent, chunks = [], start = null, startYaw = yaw;
+  recorder = new MediaRecorder(out.captureStream(30), {mimeType: type, videoBitsPerSecond: 12000000});
+  recorder.ondataavailable = function (ev) { chunks.push(ev.data); };
+  recorder.onstop = function () {
+    recorder = null;
+    button.textContent = label;
+    button.classList.remove('on');
+    other.disabled = false;
+    var ext = type.indexOf('mp4') >= 0 ? 'mp4' : 'webm';
+    download(URL.createObjectURL(new Blob(chunks, {type: type})), 'design_3d.' + ext);
+  };
+  button.textContent = 'Stop & Save';
+  button.classList.add('on');
+  other.disabled = true;
+  recorder.start();
+  requestAnimationFrame(function frame(now) {
+    if (!recorder || recorder.state !== 'recording') return;
+    if (start === null) start = now;
+    var turn = (now - start) / 12000;
+    if (spin) yaw = startYaw + 2 * Math.PI * Math.min(turn, 1);
+    draw();
+    composite(out);
+    if (spin && turn >= 1) recorder.stop();
+    else requestAnimationFrame(frame);
+  });
+}
+$('record').addEventListener('click', function () { toggleRecording(false); });
+$('spin').addEventListener('click', function () { toggleRecording(true); });
+$('save').addEventListener('click', function () {
+  draw();
+  download(snapshot().toDataURL('image/png'), 'design_3d.png');
+});
+
+// ---- mouse & global control listeners ----
+var last = null, down = null;
+canvas.addEventListener('pointerdown', function (ev) {
+  stopFlight();
+  last = down = [ev.clientX, ev.clientY];
+  canvas.setPointerCapture(ev.pointerId);
+});
+canvas.addEventListener('pointerup', function (ev) {
+  last = null;
+  var dpr = getDpr();
+  if (down && Math.abs(ev.clientX - down[0]) + Math.abs(ev.clientY - down[1]) < 5)
+    place(ev.clientX * dpr, ev.clientY * dpr);
+});
+canvas.addEventListener('pointercancel', function () { last = null; });
+canvas.addEventListener('pointermove', function (ev) {
+  var dpr = getDpr();
+  if (!last) { showReadout(pick(ev.clientX * dpr, ev.clientY * dpr)); return; }
+  var mx = ev.clientX - last[0], my = ev.clientY - last[1];
+  last = [ev.clientX, ev.clientY];
+  if (ev.shiftKey || is2D) {
+    var k = dist / canvas.clientHeight;
+    target[0] -= (mx * Math.cos(yaw) + my * Math.sin(yaw)) * k;
+    target[2] -= (-mx * Math.sin(yaw) + my * Math.cos(yaw)) * k;
+  } else {
+    var lowest = val('alpha') < 1 ? -1.55 : 0.05;
+    yaw -= mx * 0.007;
+    pitch = Math.min(1.55, Math.max(lowest, pitch + my * 0.007));
+  }
+  draw();
+});
+canvas.addEventListener('wheel', function (ev) {
+  ev.preventDefault();
+  stopFlight();
+  dist = Math.min(8, Math.max(0.1, dist * (ev.deltaY > 0 ? 1.1 : 0.9)));
+  draw();
+}, {passive: false});
+
+function settingsChanged() {
+  $('exag-val').textContent = val('exag').toFixed(1) + 'x';
+  $('fsize-val').textContent = val('fsize') + 'px';
+  if (val('alpha') >= 1 && !is2D) pitch = Math.max(0.05, pitch);
+  applyDate();
+  refreshShadows();
+  draw();
+}
+document.body.addEventListener('input', function (ev) {
+  if (ev.target.id === 'search-input') return;
+  settingsChanged();
+});
+document.body.addEventListener('change', function (ev) {
+  if ((ev.target.id === 'eye' || ev.target.id === 'tgt') && (active === 'sight' || active === 'shed') && pts.length)
+    measure();
+  settingsChanged();
+});
+window.addEventListener('resize', function () {
+  if (profile) drawChart(marker);
+  draw();
+});
+
+var now = new Date();
+$('tz').value = -now.getTimezoneOffset() / 60;
+$('date').value = new Date(now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+$('byDate').disabled = !D.lonlat;
+listViews();
+applyDate();
+
+function nextPow2(v) {
+  var p = 1;
+  while (p < v && p < maxTexSize) p <<= 1;
+  return Math.min(p, maxTexSize);
+}
+
+function loadTexture(src, unit, texObj, badgeId) {
+  if (!src) return;
+  var image = new Image();
+  image.onload = function () {
+    // Convert to power-of-two texture within GPU MAX_TEXTURE_SIZE to unlock hardware mipmaps + 16x anisotropy
+    var potW = nextPow2(image.naturalWidth || image.width);
+    var potH = nextPow2(image.naturalHeight || image.height);
+    var texCanvas = document.createElement('canvas');
+    texCanvas.width = potW;
+    texCanvas.height = potH;
+    var tctx = texCanvas.getContext('2d');
+    tctx.imageSmoothingEnabled = true;
+    tctx.imageSmoothingQuality = 'high';
+    tctx.drawImage(image, 0, 0, potW, potH);
+
+    gl.activeTexture(unit);
+    gl.bindTexture(gl.TEXTURE_2D, texObj);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, texCanvas);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    if (anisoExt && maxAniso > 1) {
+      gl.texParameterf(gl.TEXTURE_2D, anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(16, maxAniso));
+    }
+    if (badgeId && $(badgeId)) {
+      $(badgeId).textContent = (image.naturalWidth || potW) + '×' + (image.naturalHeight || potH) + ' (' + maxAniso + '× AF)';
+    }
+    draw();
+  };
+  image.src = src;
+}
+loadTexture(D.texture, gl.TEXTURE0, overlayTex, 'tex-res-badge');
+loadTexture(D.basemap, gl.TEXTURE1, basemapTex, null);
+draw();
+</script>
+</body>
+</html>
