@@ -1,10 +1,10 @@
-﻿[general]
+[general]
 name=Design 3D Viewer
 qgisMinimumVersion=3.14
 qgisMaximumVersion=3.99
 description=View a design/overlay layer draped on a DEM in 3D with adjustable lighting
 about=Pick a DEM, clipped basemap, and overlay layer. Opens an interactive 3D terrain view in your web browser with measuring, elevation profile, sun and shadows, line of sight, viewshed, tours, labels, and image or video export.
-version=1.3
+version=1.3.2
 author=Ankush Singh Adhikari
 email=gamingprovince3@gmail.com
 homepage=https://github.com/AnkushAdhikari/design_3d_viewer
@@ -15,3 +15,4 @@ category=Raster
 icon=icon.png
 experimental=False
 deprecated=False
+supportsQt6=True
