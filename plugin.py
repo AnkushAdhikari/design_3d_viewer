@@ -48,7 +48,7 @@ class ViewerDialog(QDialog):
         form = QFormLayout(self)
 
         self.dem = QgsMapLayerComboBox()
-        self.dem.setFilters(QgsMapLayerProxyModel.RasterLayer)
+        self.dem.setFilters(QgsMapLayerProxyModel.Filter.RasterLayer)
         form.addRow('DEM layer', self.dem)
 
         self.overlay = QgsMapLayerComboBox()
@@ -66,7 +66,7 @@ class ViewerDialog(QDialog):
         self.basemap_preset.currentIndexChanged.connect(self._toggle_basemap_combo)
 
         self.pins = QgsMapLayerComboBox()
-        self.pins.setFilters(QgsMapLayerProxyModel.PointLayer)
+        self.pins.setFilters(QgsMapLayerProxyModel.Filter.PointLayer)
         self.pins.setAllowEmptyLayer(True)
         form.addRow('Location points (optional)', self.pins)
 
@@ -82,8 +82,10 @@ class ViewerDialog(QDialog):
         self.dem.layerChanged.connect(self._sync_dem_detail)
         self._sync_dem_detail(self.dem.currentLayer())
 
-        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        buttons.button(QDialogButtonBox.Ok).setText('Open 3D view')
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText('Open 3D view')
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         form.addRow(buttons)
@@ -124,7 +126,7 @@ def native_raster_longest(layer, dem):
         QgsMessageLog.logMessage(
             f'Extent transform skipped: {exc}',
             TITLE,
-            Qgis.Warning,
+            Qgis.MessageLevel.Warning,
         )
 
     px_w = abs(extent.width() / upx)
@@ -220,15 +222,19 @@ def render_clipped_layer(layer, dem, dem_mask=None):
 
     image = job.renderedImage()
     if dem_mask is not None:
-        scaled_mask = dem_mask.scaled(w, h, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+        scaled_mask = dem_mask.scaled(
+            w, h,
+            Qt.AspectRatioMode.IgnoreAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
         painter = QPainter(image)
-        painter.setCompositionMode(QPainter.CompositionMode_DestinationIn)
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
         painter.drawImage(0, 0, scaled_mask)
         painter.end()
 
     data = QByteArray()
     buf = QBuffer(data)
-    buf.open(QIODevice.WriteOnly)
+    buf.open(QIODevice.OpenModeFlag.WriteOnly)
     if not image.save(buf, 'PNG'):
         raise ValueError('Failed to render layer image to PNG.')
     return 'data:image/png;base64,' + bytes(data.toBase64()).decode('ascii')
@@ -237,7 +243,7 @@ def render_clipped_layer(layer, dem, dem_mask=None):
 def build_dem_mask(nx, ny, heights):
     """Create an alpha mask matching valid (non-NoData) DEM cells."""
     mask_bytes = bytearray(255 if h is not None else 0 for h in heights)
-    mask_img = QImage(mask_bytes, nx, ny, nx, QImage.Format_Alpha8)
+    mask_img = QImage(mask_bytes, nx, ny, nx, QImage.Format.Format_Alpha8)
     return mask_img.copy()
 
 
@@ -284,7 +290,7 @@ class Design3DViewer:
 
     def run(self):
         dialog = ViewerDialog(self.iface.mainWindow())
-        if not dialog.exec_():
+        if not dialog.exec():
             return
         dem = dialog.dem.currentLayer()
         overlay = dialog.overlay.currentLayer()
@@ -304,7 +310,7 @@ class Design3DViewer:
         preset_name, preset_uri = BASEMAP_PRESETS[preset_idx]
         basemap_layer = dialog.basemap_layer.currentLayer() if preset_idx == 0 else None
 
-        QApplication.setOverrideCursor(Qt.WaitCursor)
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
             path = self.export(dem, overlay, dialog.mesh.value(),
                                pin_layer, field, basemap_layer,
